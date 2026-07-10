@@ -1,0 +1,287 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./conekti.db"
+}
+
+// ============================================================
+// 🔐 USUARIOS DEL SISTEMA CONEKTI (Admin y Asesor)
+// ============================================================
+model Usuario {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  nombre    String
+  rol       String   @default("ASESOR") // ADMIN | ASESOR | OPERADOR | SOPORTE | SOLO_LECTURA
+  telefono  String?
+  activo    Boolean  @default(true)
+  creadoEn  DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  asesor         Asesor?
+  sesiones       Sesion[]
+  sistemasAcceso UsuarioSistema[]
+
+  @@map("usuarios")
+}
+
+model Sesion {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  usuarioId String
+  expira    DateTime
+  creadoEn  DateTime @default(now())
+
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@map("sesiones")
+}
+
+// ============================================================
+// 🏢 SOCIOS COMERCIALES (ej. Durango 1, Durango 2)
+// ============================================================
+model SocioComercial {
+  id        String   @id @default(uuid())
+  nombre    String
+  ubicacion String   // ej. "Durango"
+  telefono  String?
+  email     String?
+  activo    Boolean  @default(true)
+  creadoEn  DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  asesores  Asesor[]
+
+  @@map("socios_comerciales")
+}
+
+// ============================================================
+// 👤 ASESORES (vendedores de los sistemas)
+// ============================================================
+model Asesor {
+  id             String   @id @default(uuid())
+  usuarioId      String   @unique
+  socioId        String
+  codigoAsesor   String   @unique // ej. "ASESOR-001"
+  telefono       String?
+  activo         Boolean  @default(true)
+  creadoEn       DateTime @default(now())
+  actualizadoEn  DateTime @updatedAt
+
+  usuario        Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  socio          SocioComercial  @relation(fields: [socioId], references: [id], onDelete: Cascade)
+
+  asesorSistemas AsesorSistema[]
+  ventas         Venta[]
+  linksVenta     LinkVenta[]
+
+  @@map("asesores")
+}
+
+// ============================================================
+// 💻 SISTEMAS (los 4 productos de software que se venden)
+// ============================================================
+model Sistema {
+  id          String   @id @default(uuid())
+  nombre      String   @unique // ej. "SistemaFacturación", "SistemaInventario"
+  descripcion String?
+  version     String?
+  activo      Boolean  @default(true)
+  creadoEn    DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  asesorSistemas AsesorSistema[]
+  conexiones     ConexionSistema[]
+  ventas         Venta[]
+  linksVenta     LinkVenta[]
+  clientes       Cliente[]
+  usuariosAcceso UsuarioSistema[]
+
+  @@map("sistemas")
+}
+
+// ============================================================
+// 🔑 ACCESO DE USUARIO × SISTEMA (qué sistemas puede operar cada usuario staff)
+// ============================================================
+model UsuarioSistema {
+  id        String   @id @default(uuid())
+  usuarioId String
+  sistemaId String
+  permiso   String   @default("LECTURA") // LECTURA | ESCRITURA | ADMIN
+  activo    Boolean  @default(true)
+  creadoEn  DateTime @default(now())
+
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  sistema   Sistema  @relation(fields: [sistemaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, sistemaId])
+  @@map("usuarios_sistemas")
+}
+
+// ============================================================
+// 🔗 ASESOR × SISTEMA (qué asesor vende qué sistema + comisión)
+// ============================================================
+model AsesorSistema {
+  id               String   @id @default(uuid())
+  asesorId         String
+  sistemaId        String
+  comisionPorcentaje Float  @default(0) // % de comisión (ej. 10.5 = 10.5%)
+  activo           Boolean  @default(true)
+  creadoEn         DateTime @default(now())
+
+  asesor           Asesor   @relation(fields: [asesorId], references: [id], onDelete: Cascade)
+  sistema          Sistema  @relation(fields: [sistemaId], references: [id], onDelete: Cascade)
+
+  @@unique([asesorId, sistemaId])
+  @@map("asesores_sistemas")
+}
+
+// ============================================================
+// 🔗 LINKS DE VENTA (link único por asesor por sistema)
+// ============================================================
+model LinkVenta {
+  id        String   @id @default(uuid())
+  sistemaId String
+  asesorId  String
+  codigo    String   @unique // código único del link ej. "SIS1-ASESOR001-A7B3"
+  url       String   // URL completa del link
+  activo    Boolean  @default(true)
+  clics     Int      @default(0)
+  creadoEn  DateTime @default(now())
+
+  sistema   Sistema  @relation(fields: [sistemaId], references: [id], onDelete: Cascade)
+  asesor    Asesor   @relation(fields: [asesorId], references: [id], onDelete: Cascade)
+
+  @@unique([sistemaId, asesorId])
+  @@map("links_venta")
+}
+
+// ============================================================
+// 👥 CLIENTES (registrados desde los sistemas externos)
+// ============================================================
+model Cliente {
+  id          String   @id @default(uuid())
+  sistemaId   String
+  rfc         String?
+  nombre      String
+  email       String?
+  telefono    String?
+  direccion   String?
+  externoId   String?  // ID del cliente en el sistema externo
+
+  // ─── Campos Marketing ─────────────────────────────
+  giro          String?  // Giro / Industria (ej. "Restaurantero", "Manufactura")
+  tamanoEmpresa String?  // Tamaño: "Micro", "Pequeña", "Mediana", "Grande"
+  origen        String?  // Origen del lead: "Referido", "Web", "Llamada", "Feria", "Redes"
+  etiquetas     String?  // Tags separados por coma: "VIP, recurrente, moroso"
+  contactoNombre String? // Nombre del contacto clave en la empresa
+  contactoPuesto String? // Puesto del contacto (ej. "Gerente General")
+
+  creadoEn    DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  sistema     Sistema  @relation(fields: [sistemaId], references: [id], onDelete: Cascade)
+  ventas      Venta[]
+
+  @@unique([sistemaId, externoId])
+  @@map("clientes")
+}
+
+// ============================================================
+// 💰 VENTAS / REGISTROS (cliente adquiere un sistema vía asesor)
+// ============================================================
+model Venta {
+  id              String   @id @default(uuid())
+  clienteId       String
+  sistemaId       String
+  asesorId        String
+  linkVentaId     String?
+  subtotal        Float    @default(0)  // monto pagado por el cliente
+  saldoPendiente  Float    @default(0)  // saldo por pagar
+  total           Float    @default(0)  // total de la venta
+  moneda          String   @default("MXN")
+  estado          String   @default("ACTIVA") // ACTIVA, CANCELADA, COMPLETADA
+  fechaVenta      DateTime @default(now())
+  notas           String?
+
+  // ─── Plan / Suscripción ───────────────────────────
+  plan            String?  // "Básico", "Profesional", "Empresarial", "Prueba 30 días"
+  planPrecio      Float?   // Precio mensual/anual del plan
+  fechaActivacion DateTime? // Cuándo activó el servicio
+  fechaRenovacion DateTime? // Próxima fecha de renovación
+
+  creadoEn        DateTime @default(now())
+  actualizadoEn   DateTime @updatedAt
+
+  cliente         Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  sistema         Sistema  @relation(fields: [sistemaId], references: [id], onDelete: Cascade)
+  asesor          Asesor   @relation(fields: [asesorId], references: [id], onDelete: Cascade)
+
+  comision        Comision?
+
+  @@map("ventas")
+}
+
+// ============================================================
+// 💸 COMISIONES (calculadas por venta)
+// ============================================================
+model Comision {
+  id              String   @id @default(uuid())
+  ventaId         String   @unique
+  asesorId        String
+  porcentaje      Float    // % aplicado en esta venta
+  montoComision   Float    // monto calculado = subtotal * porcentaje / 100
+  estado          String   @default("PENDIENTE") // PENDIENTE, PAGADA, CANCELADA
+  fechaCalculo    DateTime @default(now())
+  fechaPago       DateTime?
+  creadoEn        DateTime @default(now())
+
+  venta           Venta    @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+
+  @@map("comisiones")
+}
+
+// ============================================================
+// 🔌 CONEXIONES A SISTEMAS EXTERNOS
+// ============================================================
+model ConexionSistema {
+  id          String   @id @default(uuid())
+  sistemaId   String
+  nombre      String   // ej. "MySQL Producción Facturación"
+  tipo        String   // "MYSQL" | "POSTGRES" | "SQLSERVER" | "API_REST"
+  host        String
+  puerto      Int      @default(3306)
+  baseDatos   String
+  usuario     String
+  contrasena  String   // ⚠️ En producción usar cifrado
+  ssl         Boolean  @default(false)
+  activo      Boolean  @default(true)
+  ultimaSync  DateTime?
+  creadoEn    DateTime @default(now())
+
+  sistema     Sistema  @relation(fields: [sistemaId], references: [id], onDelete: Cascade)
+  syncLogs    SyncLog[]
+
+  @@map("conexiones_sistemas")
+}
+
+// ============================================================
+// 📋 LOG DE SINCRONIZACIÓN
+// ============================================================
+model SyncLog {
+  id              String   @id @default(uuid())
+  conexionId      String
+  registrosNuevos Int      @default(0)
+  registrosActualizados Int @default(0)
+  errores         String?
+  estado          String   @default("EXITOSO") // EXITOSO, PARCIAL, FALLIDO
+  iniciadoEn      DateTime @default(now())
+  finalizadoEn    DateTime?
+
+  conexion        ConexionSistema @relation(fields: [conexionId], references: [id], onDelete: Cascade)
+
+  @@map("sync_logs")
+}

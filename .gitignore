@@ -1,0 +1,11 @@
+node_modules/
+.next/
+*.tsbuildinfo
+prisma/conekti.db
+prisma/conekti.db-journal
+# Variables de entorno con secretos — nunca versionar (excepto el ejemplo)
+.env
+.env.local
+.env.production
+.env*.local
+!.env.example
